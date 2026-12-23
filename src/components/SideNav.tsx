@@ -8,7 +8,7 @@ import { KhayalLogo } from "./KhayalLogo";
 export function SideNav() {
   const [open, setOpen] = useState(false);
   const [data] = useSiteData();
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -76,6 +76,8 @@ export function SideNav() {
             <NavLink to="/account" onClick={() => setOpen(false)}>حسابي</NavLink>
           )}
 
+          {mounted && isAdmin && <NavLink to="/devk" onClick={() => setOpen(false)}>لوحة التحكم</NavLink>}
+
           {data.customSections.length > 0 && (
             <div className="pt-3 mt-3 border-t border-border">
               <p className="px-4 pb-2 text-xs text-muted-foreground tracking-widest">// أقسام</p>
@@ -107,7 +109,7 @@ export function SideNav() {
   );
 }
 
-type NavTo = "/" | "/games" | "/tournaments" | "/shop" | "/streamers" | "/leaderboard" | "/hall-of-fame" | "/auth" | "/account";
+type NavTo = "/" | "/games" | "/tournaments" | "/shop" | "/streamers" | "/leaderboard" | "/hall-of-fame" | "/auth" | "/account" | "/devk";
 
 function NavLink({ to, onClick, children }: { to: NavTo; onClick: () => void; children: React.ReactNode }) {
   return (

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { useSiteData, defaultData, normalizeDigits, type Game, type ServerStat, type ServerPerk, type CustomSection, type Block, type Streamer, type LeaderboardEntry, type HallOfFameEntry } from "@/lib/khayal-store";
+import { useEffect, useState } from "react";
+import { useSiteData, defaultData, loadLegacyData, type Game, type ServerStat, type ServerPerk, type CustomSection, type Block, type Streamer, type LeaderboardEntry, type HallOfFameEntry } from "@/lib/khayal-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,6 +10,7 @@ import { toast, Toaster } from "sonner";
 import { Trash2, Plus, ArrowUp, ArrowDown, Settings, Gamepad2, BarChart3, Sparkles, Video, Trophy, Crown, Layers, Users, Coins, ShoppingBag, Package } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { ImageUpload } from "@/components/ImageUpload";
+import { AdminAccess } from "@/components/AdminAccess";
 import { MembersAdmin, PointsAdmin, TournamentsAdmin, ShopAdmin, OrdersAdmin, RegistrationsAdmin } from "@/routes/admin";
 
 export const Route = createFileRoute("/devk")({
@@ -18,51 +19,22 @@ export const Route = createFileRoute("/devk")({
 });
 
 function DevPanel() {
-  const [authed, setAuthed] = useState(false);
-  const [code, setCode] = useState("");
-
-  if (!authed) {
-    return (
-      <div dir="rtl" className="min-h-screen flex items-center justify-center bg-background p-6">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const cleaned = normalizeDigits(code).trim();
-            const expected = (import.meta.env.VITE_DEVK_PIN as string | undefined)?.trim() || "87";
-            if (cleaned && cleaned === expected) {
-              setAuthed(true);
-              toast.success("مرحباً بك");
-            } else {
-              toast.error("كود خاطئ");
-            }
-          }}
-          className="w-full max-w-sm bg-card border border-border rounded-2xl p-8 space-y-4"
-        >
-          <h1 className="text-2xl font-black text-center">🔒 دخول المطور</h1>
-          <Input
-            type="text"
-            inputMode="numeric"
-            placeholder="الكود السري"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            className="text-center text-lg"
-            autoFocus
-          />
-          <Button type="submit" className="w-full bg-accent hover:bg-accent/90 text-accent-foreground font-bold">
-            دخول
-          </Button>
-        </form>
-        <Toaster richColors />
-      </div>
-    );
-  }
-
-  return <Panel />;
+  return <AdminAccess><Panel /></AdminAccess>;
 }
 
 function Panel() {
-  const [data, setData] = useSiteData();
-  const update = (patch: Partial<typeof data>) => setData({ ...data, ...patch });
+  const [savedData, persistData, { loading, error }] = useSiteData();
+  const [data, setData] = useState(savedData);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => { if (!dirty) setData(savedData); }, [savedData, dirty]);
+  async function save() {
+    setSaving(true);
+    try { await persistData(data); setDirty(false); toast.success("تم حفظ محتوى الموقع لجميع الزوار"); }
+    catch { toast.error("تعذر الحفظ. بقيت تعديلاتك هنا، حاول مجدداً"); }
+    finally { setSaving(false); }
+  }
+  const update = (patch: Partial<typeof data>) => { setDirty(true); setData({ ...data, ...patch }); };
 
   // Games
   const updateGame = (id: string, patch: Partial<Game>) => update({ games: data.games.map((g) => g.id === id ? { ...g, ...patch } : g) });
@@ -149,11 +121,16 @@ function Panel() {
             لوحة المطور
           </h1>
           <div className="flex gap-2 flex-wrap">
-            <Button variant="outline" size="sm" onClick={() => { if (confirm("استرجاع الإعدادات الافتراضية؟")) { setData(defaultData); toast.success("تم"); } }}>استرجاع</Button>
+            <Button size="sm" onClick={save} disabled={loading || !!error || saving || !dirty}>{saving ? "جارٍ الحفظ..." : "حفظ التغييرات"}</Button>
+            <Button variant="outline" size="sm" onClick={() => { const legacy = loadLegacyData(); if (legacy) { setData(legacy); setDirty(true); toast.info("تم تحميل بيانات هذا الجهاز. اضغط حفظ لنشرها"); } else toast.info("لا توجد بيانات قديمة على هذا الجهاز"); }}>استيراد بيانات هذا الجهاز</Button>
+            <Button variant="outline" size="sm" onClick={() => { if (confirm("استرجاع الإعدادات الافتراضية؟")) { setData(defaultData); setDirty(true); } }}>استرجاع</Button>
             <Button asChild variant="outline" size="sm"><a href="/">عرض الموقع</a></Button>
           </div>
         </div>
 
+        <Toaster richColors />
+        {error && <p role="alert" className="text-destructive">تعذر تحميل المحتوى المحفوظ. حدّث الصفحة قبل إجراء تغييرات.</p>}
+        {dirty && <p role="status" className="text-accent">لديك تعديلات غير محفوظة، اضغط حفظ التغييرات.</p>}
         <Tabs defaultValue="site" className="w-full">
           <TabsList className="flex-wrap h-auto justify-start gap-1 bg-muted/50 p-1.5">
             <TabsTrigger value="site" className="gap-1.5"><Settings className="w-4 h-4" />الموقع</TabsTrigger>

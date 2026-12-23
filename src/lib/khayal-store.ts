@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import game1 from "@/assets/game-1.jpg";
 import game2 from "@/assets/game-2.jpg";
 import game3 from "@/assets/game-3.jpg";
@@ -134,46 +135,49 @@ export const defaultData: SiteData = {
   customSections: [],
 };
 
-export function loadData(): SiteData {
-  if (typeof window === "undefined") return defaultData;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultData;
-    const parsed = JSON.parse(raw);
-    return {
-      ...defaultData,
-      ...parsed,
-      customSections: parsed.customSections ?? [],
-      serverStats: parsed.serverStats ?? defaultData.serverStats,
-      serverPerks: parsed.serverPerks ?? defaultData.serverPerks,
-      streamers: parsed.streamers ?? [],
-      upcomingEvent: parsed.upcomingEvent ?? null,
-      leaderboard: parsed.leaderboard ?? [],
-      hallOfFame: parsed.hallOfFame ?? [],
-    };
-  } catch {
-    return defaultData;
+export function mergeSiteData(value: unknown): SiteData {
+  const parsed = value && typeof value === "object" && !Array.isArray(value) ? value as Partial<SiteData> : {};
+  const result = { ...defaultData, ...parsed };
+  for (const key of ["games", "features", "customSections", "serverStats", "serverPerks", "streamers", "leaderboard", "hallOfFame"] as const) {
+    if (!Array.isArray(parsed[key])) Object.assign(result, { [key]: defaultData[key] });
   }
+  return result;
 }
 
-export function saveData(data: SiteData) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  window.dispatchEvent(new Event("khayal-data-updated"));
+// Explicit import only: browser-specific data must never overwrite the shared site automatically.
+export function loadLegacyData(): SiteData | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? mergeSiteData(JSON.parse(raw)) : null;
+  } catch { return null; }
+}
+
+export async function loadData(): Promise<SiteData> {
+  const { data, error } = await supabase.from("site_content").select("data").eq("id", 1).single();
+  if (error) throw error;
+  return mergeSiteData(data.data);
+}
+
+export async function saveData(data: SiteData) {
+  const { error } = await supabase.from("site_content").upsert({ id: 1, data: JSON.parse(JSON.stringify(data)) });
+  if (error) throw error;
+  window.dispatchEvent(new CustomEvent("khayal-data-updated", { detail: data }));
 }
 
 export function useSiteData() {
   const [data, setData] = useState<SiteData>(defaultData);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   useEffect(() => {
-    setData(loadData());
-    const handler = () => setData(loadData());
+    let active = true;
+    loadData().then((d) => { if (active) { setData(d); setError(false); } })
+      .catch(() => { if (active) setError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    const handler = (event: Event) => setData(mergeSiteData((event as CustomEvent).detail));
     window.addEventListener("khayal-data-updated", handler);
-    window.addEventListener("storage", handler);
-    return () => {
-      window.removeEventListener("khayal-data-updated", handler);
-      window.removeEventListener("storage", handler);
-    };
+    return () => { active = false; window.removeEventListener("khayal-data-updated", handler); };
   }, []);
-  return [data, (d: SiteData) => { saveData(d); setData(d); }] as const;
+  return [data, saveData, { loading, error }] as const;
 }
 
 // Convert Arabic-Indic digits to ASCII

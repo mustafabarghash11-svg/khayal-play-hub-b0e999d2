@@ -142,6 +142,25 @@ export type Database = {
           },
         ]
       }
+      site_content: {
+        Row: {
+          data: NonNullable<Json>
+          id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          data?: NonNullable<Json>
+          id?: number
+          updated_at?: string
+        }
+        Update: {
+          data?: NonNullable<Json>
+          id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       tournament_registrations: {
         Row: {
           created_at: string
@@ -171,6 +190,30 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "tournament_registrations_tournament_id_fkey"
+            columns: ["tournament_id"]
+            isOneToOne: false
+            referencedRelation: "tournaments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tournament_reward_history: {
+        Row: {
+          tournament_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          tournament_id: string
+          user_id: string
+        }
+        Update: {
+          tournament_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tournament_reward_history_tournament_id_fkey"
             columns: ["tournament_id"]
             isOneToOne: false
             referencedRelation: "tournaments"
@@ -267,6 +310,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_adjust_rewards: {
+        Args: { _points_delta?: number; _user_id: string; _xp_delta?: number }
+        Returns: undefined
+      }
+      admin_set_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

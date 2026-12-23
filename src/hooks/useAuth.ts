@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+
+import { hasAdminRole } from "@/lib/access-rules";
 
 export type Profile = {
   id: string;
@@ -22,42 +24,39 @@ export function useAuth() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
-      setSession(s);
-      setUser(s?.user ?? null);
-      if (s?.user) {
-        setTimeout(() => loadProfile(s.user.id), 0);
-      } else {
-        setProfile(null);
-        setIsAdmin(false);
-      }
-    });
-
-    supabase.auth.getSession().then(({ data: { session: s } }) => {
-      setSession(s);
-      setUser(s?.user ?? null);
-      if (s?.user) loadProfile(s.user.id).finally(() => setLoading(false));
-      else setLoading(false);
-    });
-
-    return () => sub.subscription.unsubscribe();
-  }, []);
+  const requestVersion = useRef(0);
+  const active = useRef(false);
 
   async function loadProfile(userId: string) {
-    const { data: p } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-    setProfile(p as Profile | null);
-
-    const { data: roles } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId);
-    setIsAdmin(true);
+    const version = ++requestVersion.current;
+    setLoading(true);
+    setIsAdmin(false);
+    const [{ data: p, error: profileError }, { data: roles, error: roleError }] = await Promise.all([
+      supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle(),
+      supabase.from("user_roles").select("role").eq("user_id", userId),
+    ]);
+    if (!active.current || version !== requestVersion.current) return;
+    setProfile(profileError ? null : p as Profile | null);
+    setIsAdmin(!roleError && hasAdminRole(roles));
+    setLoading(false);
   }
+
+  useEffect(() => {
+    active.current = true;
+    const applySession = (s: Session | null) => {
+      setSession(s);
+      setUser(s?.user ?? null);
+      setProfile(null);
+      setIsAdmin(false);
+      if (s?.user) void loadProfile(s.user.id);
+      else { requestVersion.current++; setLoading(false); }
+    };
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+      // Defer data requests until the auth callback releases its session lock.
+      queueMicrotask(() => { if (active.current) applySession(s); });
+    });
+    return () => { active.current = false; requestVersion.current++; sub.subscription.unsubscribe(); };
+  }, []);
 
   async function refresh() {
     if (user) await loadProfile(user.id);

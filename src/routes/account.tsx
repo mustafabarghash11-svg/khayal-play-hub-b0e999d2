@@ -71,6 +71,10 @@ function AccountPage() {
     else { setMsg("تم الحفظ ✓"); refresh(); }
   }
 
+  if (!loading && user && !profile) return (
+    <div dir="rtl" className="min-h-screen bg-background text-foreground flex items-center justify-center"><SideNav /><div className="text-center space-y-4"><p>تعذر تحميل معلومات حسابك.</p><Button onClick={refresh}>إعادة المحاولة</Button></div></div>
+  );
+
   if (loading || !profile) {
     return (
       <div dir="rtl" className="min-h-screen bg-background text-foreground flex items-center justify-center">

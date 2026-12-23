@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/useAuth";
+import { AdminAccess } from "@/components/AdminAccess";
 import { SideNav } from "@/components/SideNav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,17 +18,10 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminPage() {
-  const { user, isAdmin, loading } = useAuth();
-  const navigate = useNavigate();
+  return <AdminAccess><AdminContent /></AdminAccess>;
+}
 
-  useEffect(() => {
-    if (!loading && (!user || !isAdmin)) navigate({ to: "/" });
-  }, [loading, user, isAdmin, navigate]);
-
-  if (loading || !user || !isAdmin) {
-    return <div dir="rtl" className="min-h-screen flex items-center justify-center bg-background text-muted-foreground"><SideNav />جارٍ التحقق...</div>;
-  }
-
+function AdminContent() {
   return (
     <div dir="rtl" className="min-h-screen bg-background text-foreground">
       <SideNav />
@@ -77,7 +70,8 @@ export function TournamentsAdmin() {
   const [editForm, setEditForm] = useState<any>({});
 
   async function load() {
-    const { data } = await supabase.from("tournaments").select("*").order("start_date", { ascending: false });
+    const { data, error } = await supabase.from("tournaments").select("*").order("start_date", { ascending: false });
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     setList(data ?? []);
   }
   useEffect(() => { load(); }, []);
@@ -191,10 +185,11 @@ export function TournamentsAdmin() {
 export function RegistrationsAdmin() {
   const [list, setList] = useState<any[]>([]);
   async function load() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("tournament_registrations")
       .select("id, in_game_id, notes, created_at, user_id, tournament_id, tournaments(title, game)")
       .order("created_at", { ascending: false });
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     if (data && data.length) {
       const userIds = Array.from(new Set(data.map((d: any) => d.user_id)));
       const { data: profs } = await supabase.from("profiles").select("user_id, display_name, discord_username").in("user_id", userIds);
@@ -252,7 +247,8 @@ export function ShopAdmin() {
   const [editForm, setEditForm] = useState<any>({});
 
   async function load() {
-    const { data } = await supabase.from("shop_items").select("*").order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("shop_items").select("*").order("created_at", { ascending: false });
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     setList(data ?? []);
   }
   useEffect(() => { load(); }, []);
@@ -267,7 +263,7 @@ export function ShopAdmin() {
     const { error } = await supabase.from("shop_items").delete().eq("id", id);
     if (error) toast.error(error.message); else { toast.success("حُذف"); load(); }
   }
-  async function toggleActive(id: string, v: boolean) { await supabase.from("shop_items").update({ is_active: v }).eq("id", id); load(); }
+  async function toggleActive(id: string, v: boolean) { const { error } = await supabase.from("shop_items").update({ is_active: v }).eq("id", id); if (error) toast.error(error.message); else load(); }
   function startEdit(it: any) {
     setEditingId(it.id);
     setEditForm({ name: it.name, description: it.description ?? "", image_url: it.image_url ?? "", price_points: it.price_points, stock: it.stock, is_active: it.is_active });
@@ -357,10 +353,11 @@ export function OrdersAdmin() {
   const [list, setList] = useState<any[]>([]);
 
   async function load() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("shop_orders")
       .select("*, shop_items(name, image_url)")
       .order("created_at", { ascending: false });
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     if (data && data.length) {
       const userIds = Array.from(new Set(data.map((d: any) => d.user_id)));
       const { data: profs } = await supabase.from("profiles").select("user_id, display_name, discord_username").in("user_id", userIds);
@@ -441,24 +438,21 @@ export function PointsAdmin() {
   async function find() {
     let q = supabase.from("profiles").select("user_id, display_name, discord_username, avatar_url, points, level, xp").order("xp", { ascending: false }).limit(50);
     if (search.trim()) q = supabase.from("profiles").select("user_id, display_name, discord_username, avatar_url, points, level, xp").or(`display_name.ilike.%${search}%,discord_username.ilike.%${search}%`).limit(50);
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error) return toast.error("تعذر تحميل الأعضاء، حاول مجدداً");
     setResults(data ?? []);
   }
   useEffect(() => { find(); }, []);
 
   async function awardPoints(userId: string, delta: number) {
-    const { data: p } = await supabase.from("profiles").select("points").eq("user_id", userId).maybeSingle();
-    if (!p) return toast.error("لم يُعثر");
-    const { error } = await supabase.from("profiles").update({ points: Math.max(0, p.points + delta) }).eq("user_id", userId);
-    if (error) toast.error(error.message); else { toast.success(`${delta > 0 ? "أضيف" : "خُصم"} ${Math.abs(delta)} نقطة`); find(); }
+    if (!Number.isInteger(delta)) return toast.error("أدخل عدداً صحيحاً");
+    const { error } = await supabase.rpc("admin_adjust_rewards", { _user_id: userId, _points_delta: delta, _xp_delta: 0 });
+    if (error) toast.error(error.message); else { toast.success("تم تحديث النقاط"); find(); }
   }
   async function awardXp(userId: string, delta: number) {
-    const { data: p } = await supabase.from("profiles").select("xp").eq("user_id", userId).maybeSingle();
-    if (!p) return toast.error("لم يُعثر");
-    const newXp = Math.max(0, (p.xp ?? 0) + delta);
-    const newLevel = Math.max(1, Math.floor(newXp / 100) + 1);
-    const { error } = await supabase.from("profiles").update({ xp: newXp, level: newLevel }).eq("user_id", userId);
-    if (error) toast.error(error.message); else { toast.success(`${delta > 0 ? "أضيف" : "خُصم"} ${Math.abs(delta)} XP · Lv ${newLevel}`); find(); }
+    if (!Number.isInteger(delta)) return toast.error("أدخل عدداً صحيحاً");
+    const { error } = await supabase.rpc("admin_adjust_rewards", { _user_id: userId, _points_delta: 0, _xp_delta: delta });
+    if (error) toast.error(error.message); else { toast.success("تم تحديث XP والمستوى"); find(); }
   }
 
   return (
@@ -528,8 +522,11 @@ export function MembersAdmin() {
   async function load() {
     let q = supabase.from("profiles").select("*").order("xp", { ascending: false }).limit(100);
     if (search.trim()) q = supabase.from("profiles").select("*").or(`display_name.ilike.%${search}%,discord_username.ilike.%${search}%`).limit(100);
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error) return toast.error("تعذر تحميل الأعضاء، حاول مجدداً");
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     setList(data ?? []);
+    if (error) return toast.error("تعذر تحميل البيانات، حاول مجدداً");
     if (data && data.length) {
       const { data: rs } = await supabase.from("user_roles").select("user_id, role").in("user_id", data.map((d) => d.user_id));
       const map: Record<string, string> = {};
@@ -555,13 +552,12 @@ export function MembersAdmin() {
       avatar_url: editForm.avatar_url || null,
       points: Math.max(0, Number(editForm.points) || 0),
       xp: Math.max(0, Number(editForm.xp) || 0),
-      level: Math.max(1, Number(editForm.level) || 1),
+      level: Math.floor(Math.max(0, Number(editForm.xp) || 0) / 100) + 1,
     }).eq("user_id", editingId);
     if (error) toast.error(error.message); else { toast.success("تم الحفظ"); setEditingId(null); load(); }
   }
   async function changeRole(userId: string, role: string) {
-    await supabase.from("user_roles").delete().eq("user_id", userId);
-    const { error } = await supabase.from("user_roles").insert({ user_id: userId, role: role as any });
+    const { error } = await supabase.rpc("admin_set_role", { _user_id: userId, _role: role as "admin" | "moderator" | "user" });
     if (error) toast.error(error.message); else { toast.success("تم تغيير الرتبة"); load(); }
   }
 
@@ -599,7 +595,7 @@ export function MembersAdmin() {
                 <TableCell><Input value={editForm.display_name} onChange={(e) => setEditForm({ ...editForm, display_name: e.target.value })} /></TableCell>
                 <TableCell><Input value={editForm.discord_username} onChange={(e) => setEditForm({ ...editForm, discord_username: e.target.value })} /></TableCell>
                 <TableCell><Input value={editForm.favorite_game} onChange={(e) => setEditForm({ ...editForm, favorite_game: e.target.value })} /></TableCell>
-                <TableCell><Input type="number" value={editForm.level} onChange={(e) => setEditForm({ ...editForm, level: +e.target.value })} className="w-20" /></TableCell>
+                <TableCell><span>{Math.floor(Math.max(0, Number(editForm.xp) || 0) / 100) + 1}</span></TableCell>
                 <TableCell><Input type="number" value={editForm.xp} onChange={(e) => setEditForm({ ...editForm, xp: +e.target.value })} className="w-24" /></TableCell>
                 <TableCell><Input type="number" value={editForm.points} onChange={(e) => setEditForm({ ...editForm, points: +e.target.value })} className="w-24" /></TableCell>
                 <TableCell>

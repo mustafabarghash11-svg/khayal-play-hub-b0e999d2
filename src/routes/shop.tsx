@@ -43,18 +43,23 @@ function ShopPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   async function load() {
     setLoading(true);
-    const { data } = await supabase.from("shop_items").select("*").eq("is_active", true).order("price_points");
+    const { data, error } = await supabase.from("shop_items").select("*").eq("is_active", true).order("price_points");
+    if (error) { setLoadError(true); setLoading(false); return; }
+    setLoadError(false);
     setItems((data as Item[]) ?? []);
     if (user) {
-      const { data: o } = await supabase
+      const { data: o, error: orderError } = await supabase
         .from("shop_orders")
         .select("id, item_id, points_spent, status, created_at, shop_items(name)")
+        .eq("user_id", user.id)
         .order("created_at", { ascending: false });
-      setOrders((o as any[]) ?? []);
-    }
+      if (orderError) setLoadError(true);
+      else setOrders((o as any[]) ?? []);
+    } else setOrders([]);
     setLoading(false);
   }
 
@@ -81,9 +86,10 @@ function ShopPage() {
           )}
         </div>
 
+        {loadError && <div role="alert" className="text-center mb-4"><p>تعذر تحميل المتجر أو طلباتك.</p><Button onClick={load} variant="outline">إعادة المحاولة</Button></div>}
         {loading ? (
           <p className="text-center text-muted-foreground">جارٍ التحميل...</p>
-        ) : items.length === 0 ? (
+        ) : !loadError && items.length === 0 ? (
           <div className="text-center text-muted-foreground py-20">لا توجد منتجات حالياً.</div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">

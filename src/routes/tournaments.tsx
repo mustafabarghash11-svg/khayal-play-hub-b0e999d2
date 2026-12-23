@@ -38,19 +38,23 @@ function TournamentsPage() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [registered, setRegistered] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   async function load() {
     setLoading(true);
-    const { data: t } = await supabase
+    const { data: t, error: tournamentError } = await supabase
       .from("tournaments")
       .select("*")
       .neq("status", "cancelled")
       .order("start_date", { ascending: true });
+    if (tournamentError) { setLoadError(true); setLoading(false); return; }
     setItems((t as Tournament[]) ?? []);
 
-    const { data: regs } = await supabase
+    const { data: regs, error: registrationError } = await supabase
       .from("tournament_registrations")
       .select("tournament_id, user_id");
+    if (registrationError) { setLoadError(true); setLoading(false); return; }
+    setLoadError(false);
     const c: Record<string, number> = {};
     const mine = new Set<string>();
     (regs ?? []).forEach((r: any) => {
@@ -74,9 +78,10 @@ function TournamentsPage() {
           <p className="text-muted-foreground mt-4">سجّل في البطولات واربح نقاط XP وجوائز قيمة</p>
         </div>
 
+        {loadError && <div role="alert" className="text-center mb-4"><p>تعذر تحميل البطولات.</p><Button onClick={load} variant="outline">إعادة المحاولة</Button></div>}
         {loading ? (
           <p className="text-center text-muted-foreground">جارٍ التحميل...</p>
-        ) : items.length === 0 ? (
+        ) : !loadError && items.length === 0 ? (
           <div className="text-center text-muted-foreground py-20">لا توجد بطولات حالياً.</div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -107,7 +112,7 @@ function TournamentCard({ t, count, isRegistered, userLoggedIn, onChange }: {
   const [err, setErr] = useState<string | null>(null);
 
   const full = count >= t.max_participants;
-  const isOpen = t.status === "open" || t.status === "upcoming";
+  const isOpen = (t.status === "open" || t.status === "upcoming") && new Date(t.start_date).getTime() > Date.now();
 
   async function register() {
     setBusy(true); setErr(null);
@@ -126,8 +131,11 @@ function TournamentCard({ t, count, isRegistered, userLoggedIn, onChange }: {
   async function cancel() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
-    await supabase.from("tournament_registrations").delete().eq("tournament_id", t.id).eq("user_id", user.id);
-    onChange();
+    setBusy(true); setErr(null);
+    const { error } = await supabase.from("tournament_registrations").delete().eq("tournament_id", t.id).eq("user_id", user.id);
+    setBusy(false);
+    if (error) setErr("تعذر إلغاء التسجيل. حاول مجدداً");
+    else onChange();
   }
 
   return (
@@ -148,10 +156,11 @@ function TournamentCard({ t, count, isRegistered, userLoggedIn, onChange }: {
           {t.prize && <div className="flex items-center gap-1.5"><Gift className="w-3.5 h-3.5" />{t.prize}</div>}
         </div>
 
+        {err && !open && <p role="alert" className="text-sm text-destructive">{err}</p>}
         {!userLoggedIn ? (
           <Button asChild variant="outline" className="mt-4"><Link to="/auth">سجل دخول للتسجيل</Link></Button>
         ) : isRegistered ? (
-          <Button onClick={cancel} variant="outline" className="mt-4">إلغاء التسجيل ✓</Button>
+          <Button onClick={cancel} disabled={busy} variant="outline" className="mt-4">إلغاء التسجيل ✓</Button>
         ) : !isOpen ? (
           <Button disabled className="mt-4">مغلقة</Button>
         ) : full ? (

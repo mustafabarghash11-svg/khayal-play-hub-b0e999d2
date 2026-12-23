@@ -30,6 +30,7 @@ function AuthPage() {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,6 +46,7 @@ function AuthPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
+    setMessage(null);
     setLoading(true);
     try {
       if (mode === "signup") {
@@ -54,11 +56,11 @@ function AuthPage() {
           setLoading(false);
           return;
         }
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email: parsed.data.email,
           password: parsed.data.password,
           options: {
-            emailRedirectTo: `${window.location.origin}/account`,
+            emailRedirectTo: `${window.location.origin}/auth`,
             data: {
               display_name: parsed.data.displayName,
               discord_username: parsed.data.discord || null,
@@ -70,7 +72,8 @@ function AuthPage() {
           setLoading(false);
           return;
         }
-        navigate({ to: "/account" });
+        if (data.session) navigate({ to: "/account" });
+        else setMessage("تم إنشاء الحساب. افتح رسالة التأكيد في بريدك ثم سجّل دخولك.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) {
@@ -132,6 +135,7 @@ function AuthPage() {
               <Input id="pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
             </div>
 
+            {message && <p role="status" className="text-sm text-accent">{message}</p>}
             {err && <div className="text-sm text-red-500 bg-red-500/10 p-3 rounded-lg">{err}</div>}
 
             <Button type="submit" disabled={loading} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground font-bold">
